@@ -46,7 +46,7 @@ That's it. Kanna opens in your browser at [`localhost:3210`](http://localhost:32
 
 ## Features
 
-- **Multi-provider support** — switch between Claude, Codex (OpenAI), Cursor, and Pi from the chat input, with per-provider model selection, reasoning effort controls, and Codex fast mode
+- **Multi-provider support** — switch between Claude, Codex (OpenAI), Cursor, Grok (grok.com subscription), and Pi from the chat input, with per-provider model selection, reasoning effort controls, and Codex fast mode
 - **Bundled Pi agent** — the [pi coding agent](https://github.com/badlogic/pi-mono) ships as a dependency and runs in-process through the Model Registry (Settings): point it at OpenRouter, OpenAI, or any custom OpenAI-compatible endpoint, pin fave models to the picker, and use any model id with standardized reasoning efforts — no local pi installation involved
 - **Project-first sidebar** — chats grouped under projects, with live status indicators (idle, running, waiting, failed)
 - **Drag-and-drop project ordering** — reorder project groups in the sidebar with persistent ordering
@@ -84,6 +84,7 @@ Local File System (~/.kanna/data/, project dirs)
 - [Bun](https://bun.sh) v1.3.5+
 - A working [Claude Code](https://docs.anthropic.com/en/docs/claude-code) environment
 - _(Optional)_ [Codex CLI](https://github.com/openai/codex) for Codex provider support
+- _(Optional)_ [Grok Build TUI](https://grok.com) (`grok` CLI, signed in with a grok.com subscription — not an API key) for Grok provider support
 
 Embedded terminal support uses Bun's native PTY APIs and currently works on macOS/Linux.
 
@@ -234,7 +235,7 @@ src/
 │   ├── server.ts    HTTP/WS server setup & static serving
 │   ├── agent.ts     AgentCoordinator (multi-provider turn management)
 │   ├── codex-app-server.ts  Codex App Server JSON-RPC client
-│   ├── cursor-cli.ts / pi-agent.ts  Cursor and Pi provider adapters
+│   ├── cursor-cli.ts / grok-acp.ts / pi-agent.ts  Cursor, Grok, and Pi provider adapters
 │   ├── provider-catalog.ts  Provider/model/effort normalization
 │   ├── quick-response.ts    Structured queries with provider fallback
 │   ├── ws-router.ts WebSocket command routing & snapshot subscriptions

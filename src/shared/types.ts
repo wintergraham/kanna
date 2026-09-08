@@ -1,7 +1,7 @@
 export const STORE_VERSION = 2 as const
 export const PROTOCOL_VERSION = 1 as const
 
-export type AgentProvider = "claude" | "codex" | "cursor" | "pi"
+export type AgentProvider = "claude" | "codex" | "cursor" | "grok" | "pi"
 export type LlmProviderKind = "openai" | "openrouter" | "custom"
 export type AppThemePreference = "light" | "dark" | "system"
 export type ChatSoundPreference = "never" | "unfocused" | "always"
@@ -71,12 +71,13 @@ export interface InstalledSkillsSnapshot {
  *   ~/.claude/skills — claude
  *   ~/.cursor/skills — cursor
  *   ~/.codex/skills  — codex (deprecated root, still scanned by codex)
+ *   ~/.grok/skills   — grok
  * The same name in multiple roots merges into one entry with the provider union.
  */
 export interface GlobalSkillSummary {
   name: string
   description: string
-  /** Harnesses that can invoke this skill (ordered claude, codex, cursor, pi). */
+  /** Harnesses that can invoke this skill (ordered claude, codex, cursor, grok, pi). */
   providers: AgentProvider[]
   /** Absolute SKILL.md paths where the skill was found (one per root). */
   paths: string[]
@@ -94,6 +95,7 @@ export interface GlobalSkillsSnapshot {
  *   - claude: built-in commands, .claude/commands, .claude/skills, plugins
  *   - codex:  agent skills (skills/list)
  *   - cursor: SKILL.md dirs scanned from disk (no enumeration protocol)
+ *   - grok:   .grok/skills + ~/.grok/skills
  *   - pi:     prompt templates + skills from the resource loader
  */
 export type HarnessSkillSource = "builtin" | "command" | "skill" | "plugin" | "extension"
@@ -296,10 +298,24 @@ export interface PiModelOptions {
   reasoningEffort: PiReasoningEffort
 }
 
+export const GROK_REASONING_OPTIONS = [
+  { id: "low", label: "Low" },
+  { id: "medium", label: "Medium" },
+  { id: "high", label: "High" },
+  { id: "xhigh", label: "Extra High" },
+] as const satisfies readonly ProviderEffortOption[]
+
+export type GrokReasoningEffort = (typeof GROK_REASONING_OPTIONS)[number]["id"]
+
+export interface GrokModelOptions {
+  reasoningEffort: GrokReasoningEffort
+}
+
 export interface ProviderModelOptionsByProvider {
   claude: ClaudeModelOptions
   codex: CodexModelOptions
   cursor: CursorModelOptions
+  grok: GrokModelOptions
   pi: PiModelOptions
 }
 
@@ -351,6 +367,7 @@ export type ChatProviderPreferences = {
   claude: ProviderPreference<ClaudeModelOptions>
   codex: ProviderPreference<CodexModelOptions>
   cursor: ProviderPreference<CursorModelOptions>
+  grok: ProviderPreference<GrokModelOptions>
   pi: ProviderPreference<PiModelOptions>
 }
 
@@ -378,6 +395,16 @@ export const DEFAULT_PI_MODEL = "~anthropic/claude-fable-latest"
 export const DEFAULT_PI_MODEL_OPTIONS = {
   reasoningEffort: "medium",
 } as const satisfies PiModelOptions
+
+export const DEFAULT_GROK_MODEL = "grok-4.6"
+
+export const DEFAULT_GROK_MODEL_OPTIONS = {
+  reasoningEffort: "high",
+} as const satisfies GrokModelOptions
+
+export function isGrokReasoningEffort(value: unknown): value is GrokReasoningEffort {
+  return GROK_REASONING_OPTIONS.some((option) => option.id === value)
+}
 
 export function isClaudeReasoningEffort(value: unknown): value is ClaudeReasoningEffort {
   return CLAUDE_REASONING_OPTIONS.some((option) => option.id === value)
@@ -676,6 +703,34 @@ export const PROVIDERS: ProviderCatalogEntry[] = [
     efforts: [],
   },
   {
+    // Grok Build TUI over ACP (`grok agent stdio`). Models are the grok.com
+    // subscription catalog (not API-key / console.x.ai models). The live list
+    // can be refreshed from `grok models`; this static pair is the cold start.
+    id: "grok",
+    label: "Grok",
+    defaultModel: DEFAULT_GROK_MODEL,
+    defaultEffort: "high",
+    supportsPlanMode: true,
+    supportsAutoPlanMode: false,
+    models: [
+      {
+        id: "grok-4.6",
+        label: "Grok 4.6",
+        supportsEffort: true,
+        supportedReasoningEfforts: [...GROK_REASONING_OPTIONS],
+        defaultReasoningEffort: "high",
+      },
+      {
+        id: "grok-4.5",
+        label: "Grok 4.5",
+        supportsEffort: true,
+        supportedReasoningEfforts: GROK_REASONING_OPTIONS.filter((option) => option.id !== "xhigh"),
+        defaultReasoningEffort: "high",
+      },
+    ],
+    efforts: [...GROK_REASONING_OPTIONS],
+  },
+  {
     // Pi (badlogic's pi-coding-agent) runs in-process against the Model
     // Registry. The catalog is DEFAULT_PI_FAVE_MODELS until the user edits
     // their Default Models — any registry model id remains valid (see
@@ -728,6 +783,9 @@ export function normalizeProviderModelId(
   }
   if (provider === "cursor") {
     return normalizeCursorModelId(modelId, fallbackModelId ?? getProviderCatalog(provider).defaultModel)
+  }
+  if (provider === "grok") {
+    return normalizeGrokModelId(modelId, fallbackModelId ?? getProviderCatalog(provider).defaultModel)
   }
   const match = getProviderModelMatch(provider, modelId)
   if (match) return match.id
@@ -794,6 +852,39 @@ export function getCodexReasoningOptions(
   models?: ReadonlyArray<ProviderModelOption>,
 ): readonly CodexReasoningEffortOption[] {
   return getCodexModelOption(modelId, models)?.supportedReasoningEfforts ?? CODEX_REASONING_OPTIONS
+}
+
+export function normalizeGrokModelId(modelId?: string, fallbackModelId = DEFAULT_GROK_MODEL): string {
+  const trimmed = modelId?.trim()
+  return trimmed || fallbackModelId
+}
+
+export function getGrokModelOption(
+  modelId: string,
+  models?: ReadonlyArray<ProviderModelOption>,
+): ProviderModelOption | undefined {
+  const normalizedModelId = normalizeGrokModelId(modelId)
+  return (models ?? getProviderCatalog("grok").models).find((candidate) => candidate.id === normalizedModelId)
+}
+
+export function getGrokReasoningOptions(
+  modelId: string,
+  models?: ReadonlyArray<ProviderModelOption>,
+): readonly ProviderEffortOption[] {
+  return getGrokModelOption(modelId, models)?.supportedReasoningEfforts ?? GROK_REASONING_OPTIONS
+}
+
+export function normalizeGrokReasoningEffort(
+  modelId: string,
+  effort?: unknown,
+  models?: ReadonlyArray<ProviderModelOption>,
+): GrokReasoningEffort {
+  const supported = getGrokReasoningOptions(modelId, models)
+  const fallback = (getGrokModelOption(modelId, models)?.defaultReasoningEffort as GrokReasoningEffort | undefined)
+    ?? DEFAULT_GROK_MODEL_OPTIONS.reasoningEffort
+  if (!isGrokReasoningEffort(effort)) return fallback
+  if (supported.some((option) => option.id === effort)) return effort
+  return fallback
 }
 
 /**
@@ -1214,6 +1305,9 @@ export interface AppSettingsPatch {
       modelOptions?: Partial<CodexModelOptions>
     }
     cursor?: Partial<ProviderPreference<CursorModelOptions>>
+    grok?: Partial<Omit<ProviderPreference<GrokModelOptions>, "modelOptions">> & {
+      modelOptions?: Partial<GrokModelOptions>
+    }
     pi?: Partial<Omit<ProviderPreference<PiModelOptions>, "modelOptions">> & {
       modelOptions?: Partial<PiModelOptions>
     }

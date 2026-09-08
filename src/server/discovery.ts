@@ -302,9 +302,70 @@ export class CodexProjectDiscoveryAdapter implements ProjectDiscoveryAdapter {
   }
 }
 
+export class GrokProjectDiscoveryAdapter implements ProjectDiscoveryAdapter {
+  readonly provider = "grok" as const
+
+  scan(homeDir: string = homedir()): ProviderDiscoveredProject[] {
+    const sessionsRoot = path.join(homeDir, ".grok", "sessions")
+    if (!existsSync(sessionsRoot)) return []
+
+    const projects: ProviderDiscoveredProject[] = []
+    let groups: string[] = []
+    try {
+      groups = readdirSync(sessionsRoot)
+    } catch {
+      return []
+    }
+
+    for (const group of groups) {
+      if (group.startsWith(".") || group.endsWith(".sqlite") || group.endsWith(".sqlite-journal")) continue
+      const groupDir = path.join(sessionsRoot, group)
+      let groupStat
+      try {
+        groupStat = statSync(groupDir)
+      } catch {
+        continue
+      }
+      if (!groupStat.isDirectory()) continue
+
+      const cwdFile = path.join(groupDir, ".cwd")
+      let localPath: string | null = null
+      if (existsSync(cwdFile)) {
+        try {
+          localPath = readFileSync(cwdFile, "utf8").trim()
+        } catch {
+          localPath = null
+        }
+      } else {
+        try {
+          localPath = decodeURIComponent(group)
+        } catch {
+          localPath = null
+        }
+      }
+      if (!localPath) continue
+      const normalizedPath = normalizeExistingDirectory(localPath)
+      if (!normalizedPath) continue
+
+      projects.push({
+        provider: this.provider,
+        localPath: normalizedPath,
+        title: path.basename(normalizedPath) || normalizedPath,
+        modifiedAt: groupStat.mtimeMs,
+      })
+    }
+
+    return mergeDiscoveredProjects(projects).map((project) => ({
+      provider: this.provider,
+      ...project,
+    }))
+  }
+}
+
 export const DEFAULT_PROJECT_DISCOVERY_ADAPTERS: ProjectDiscoveryAdapter[] = [
   new ClaudeProjectDiscoveryAdapter(),
   new CodexProjectDiscoveryAdapter(),
+  new GrokProjectDiscoveryAdapter(),
 ]
 
 export function discoverProjects(

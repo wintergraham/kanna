@@ -267,11 +267,12 @@ describe("UsageLimitsManager", () => {
     await manager.refresh()
 
     const snapshot = manager.getSnapshot()
-    expect(snapshot.providers.map((p) => p.provider)).toEqual(["claude", "codex", "cursor", "pi"])
+    expect(snapshot.providers.map((p) => p.provider)).toEqual(["claude", "codex", "cursor", "grok", "pi"])
     expect(snapshot.providers[0]?.status).toBe("ok")
     expect(snapshot.providers[1]?.status).toBe("ok")
     expect(snapshot.providers[2]?.status).toBe("unavailable")
-    expect(snapshot.providers[3]?.status).toBe("not_applicable")
+    expect(snapshot.providers[3]?.status).toBe("unavailable")
+    expect(snapshot.providers[4]?.status).toBe("not_applicable")
     expect(emitted).toBeGreaterThanOrEqual(2)
 
     const persisted = JSON.parse(await readFile(filePath, "utf8"))

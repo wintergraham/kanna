@@ -23,6 +23,7 @@ import type { AnalyticsReporter } from "./analytics"
 import { NoopAnalyticsReporter } from "./analytics"
 import { CodexAppServerManager } from "./codex-app-server"
 import { CursorCliManager } from "./cursor-cli"
+import { GrokAcpManager } from "./grok-acp"
 import { PiAgentManager, resolvePiConnection } from "./pi-agent"
 import { type GenerateChatTitleResult, generateTitleForChatDetailed } from "./generate-title"
 import type { ClaudeRateLimitInfoRaw, ClaudeUsageRaw } from "./usage-limits"
@@ -35,6 +36,7 @@ import {
   scanClaudeSkills,
   scanCodexSkills,
   scanCursorSkills,
+  scanGrokSkills,
 } from "./harness-skills"
 import {
   buildKannaAgentCorrection,
@@ -46,12 +48,14 @@ import {
   applyClaudeSdkModels,
   applyCodexModels,
   applyCursorModels,
+  applyGrokModels,
   type ClaudeSdkModelInfo,
   cursorModelIdForOptions,
   getServerProviderCatalog,
   normalizeClaudeModelOptions,
   normalizeCodexModelOptions,
   normalizeCursorModelOptions,
+  normalizeGrokModelOptions,
   normalizePiModelOptions,
   normalizeServerModel,
   serviceTierFromModelOptions,
@@ -191,6 +195,7 @@ interface AgentCoordinatorArgs {
   analytics?: AnalyticsReporter
   codexManager?: CodexAppServerManager
   cursorManager?: CursorCliManager
+  grokManager?: GrokAcpManager
   piManager?: PiAgentManager
   resolvePiConnection?: () => Promise<import("./pi-agent").PiConnection | null>
   generateTitle?: (messageContent: string, cwd: string) => Promise<GenerateChatTitleResult>
@@ -851,6 +856,7 @@ export class AgentCoordinator {
   private readonly analytics: AnalyticsReporter
   private readonly codexManager: CodexAppServerManager
   private readonly cursorManager: CursorCliManager
+  private readonly grokManager: GrokAcpManager
   private readonly piManager: PiAgentManager
   private readonly resolvePiConnection: () => Promise<import("./pi-agent").PiConnection | null>
   private readonly generateTitle: (messageContent: string, cwd: string) => Promise<GenerateChatTitleResult>
@@ -859,6 +865,7 @@ export class AgentCoordinator {
   private reportBackgroundError: ((message: string) => void) | null = null
   private onClaudeRateLimit: ((info: ClaudeRateLimitInfoRaw) => void) | null = null
   private cursorModelCatalogApplied = false
+  private grokModelCatalogApplied = false
   private codexModelCatalogRefresh: Promise<void> | null = null
   readonly activeTurns = new Map<string, ActiveTurn>()
   readonly drainingStreams = new Map<string, { turn: HarnessTurn }>()
@@ -870,6 +877,7 @@ export class AgentCoordinator {
     this.analytics = args.analytics ?? NoopAnalyticsReporter
     this.codexManager = args.codexManager ?? new CodexAppServerManager()
     this.cursorManager = args.cursorManager ?? new CursorCliManager()
+    this.grokManager = args.grokManager ?? new GrokAcpManager()
     this.piManager = args.piManager ?? new PiAgentManager()
     this.resolvePiConnection = args.resolvePiConnection ?? resolvePiConnection
     this.generateTitle = args.generateTitle ?? generateTitleForChatDetailed
@@ -985,6 +993,23 @@ export class AgentCoordinator {
   }
 
   /**
+   * Overlay the grok.com subscription catalog (`grok models`) on the picker.
+   * Failure is expected when grok isn't installed or signed in.
+   */
+  async refreshGrokModelCatalog() {
+    if (this.grokModelCatalogApplied) return
+    try {
+      const models = await this.grokManager.listModels()
+      this.grokModelCatalogApplied = true
+      if (applyGrokModels(models)) {
+        this.emitStateChange(undefined, { immediate: true })
+      }
+    } catch {
+      // Keep the static grok-4.6 / grok-4.5 fallback.
+    }
+  }
+
+  /**
    * Overlay the account's live Codex model list (app-server `model/list`) on
    * the catalog — the Codex analog of refreshCursorModelCatalog. Unlike the
    * Cursor one this runs on every codex turn, not once: OpenAI adds models to
@@ -1028,6 +1053,7 @@ export class AgentCoordinator {
       this.claudeSessions.delete(chatId)
     }
     this.piManager.closeChat(chatId)
+    this.grokManager.stopSession(chatId)
     this.emitStateChange(chatId)
   }
 
@@ -1072,6 +1098,18 @@ export class AgentCoordinator {
         effort: modelOptions.reasoningEffort,
         serviceTier: undefined,
         planMode: false,
+        autoPlan: false,
+      }
+    }
+
+    if (provider === "grok") {
+      const model = normalizeServerModel(provider, options.model)
+      const modelOptions = normalizeGrokModelOptions(model, options.modelOptions, options.effort)
+      return {
+        model,
+        effort: modelOptions.reasoningEffort,
+        serviceTier: undefined,
+        planMode: catalog.supportsPlanMode ? Boolean(options.planMode) : false,
         autoPlan: false,
       }
     }
@@ -1174,6 +1212,7 @@ export class AgentCoordinator {
     // token actually takes effect. Cursor spawns per turn — nothing to close.
     this.codexManager.stopSession(chatId)
     this.piManager.closeChat(chatId)
+    this.grokManager.stopSession(chatId)
     await this.store.setSessionToken(chatId, null)
     await this.store.setPendingForkSessionToken(chatId, null)
 
@@ -1224,6 +1263,8 @@ export class AgentCoordinator {
       }
       case "cursor":
         return this.checkSessionArtifactFn("cursor", { cwd: args.cwd, sessionToken: args.sessionToken }) === "missing"
+      case "grok":
+        return this.checkSessionArtifactFn("grok", { cwd: args.cwd, sessionToken: args.sessionToken }) === "missing"
       case "codex": {
         // No token → nothing to resume; a fork in progress must not be disturbed.
         if (!args.sessionToken || args.pendingForkSessionToken) return false
@@ -1458,6 +1499,33 @@ export class AgentCoordinator {
         content: cursorContent,
         model: args.model,
         sessionToken: chat.sessionToken,
+      })
+    } else if (args.provider === "grok") {
+      void this.refreshGrokModelCatalog()
+      const grokContent = buildPromptText(wireContent, args.attachments)
+      const started = await this.grokManager.startSession({
+        chatId: args.chatId,
+        cwd: project.localPath,
+        model: args.model,
+        effort: args.effort,
+        planMode: args.planMode,
+        sessionToken: chat.sessionToken,
+      })
+      if (started.sessionToken && started.sessionToken !== chat.sessionToken) {
+        await this.store.setSessionToken(args.chatId, started.sessionToken)
+      }
+      turn = await this.grokManager.startTurn({
+        chatId: args.chatId,
+        cwd: project.localPath,
+        content: grokContent,
+        attachments: (args.attachments ?? []).map((attachment) => ({
+          filePath: attachment.absolutePath,
+          mimeType: attachment.mimeType,
+        })),
+        model: args.model,
+        effort: args.effort,
+        planMode: args.planMode,
+        sessionToken: started.sessionToken ?? chat.sessionToken,
       })
     } else if (args.provider === "pi") {
       // A missing connection or session boot failure surfaces as an error
@@ -1823,6 +1891,8 @@ export class AgentCoordinator {
         // Cursor has no enumeration protocol; the scan mirrors the CLI's own
         // skill discovery roots, and invocation is failsafe-only by design.
         return { provider: "cursor", skills: scanCursorSkills({ cwd }), origin: "filesystem" }
+      case "grok":
+        return { provider: "grok", skills: scanGrokSkills({ cwd }), origin: "filesystem" }
       case "pi": {
         const skills = await this.piManager.listSkills({ chatId: command.chatId, cwd })
         return { provider: "pi", skills, origin: "live" }

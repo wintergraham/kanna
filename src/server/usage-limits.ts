@@ -436,6 +436,17 @@ function staticProviderSnapshot(provider: AgentProvider): ProviderUsageSnapshot 
       updatedAt: null,
     }
   }
+  if (provider === "grok") {
+    return {
+      provider,
+      status: "unavailable",
+      plan: null,
+      windows: [],
+      credits: null,
+      detail: "Grok usage follows your grok.com subscription; limits are not shown here yet.",
+      updatedAt: null,
+    }
+  }
   // cursor (this phase): not wired up.
   return {
     provider,
@@ -452,7 +463,7 @@ function staticProviderSnapshot(provider: AgentProvider): ProviderUsageSnapshot 
 // Manager
 // ---------------------------------------------------------------------------
 
-const PROVIDER_ORDER: AgentProvider[] = ["claude", "codex", "cursor", "pi"]
+const PROVIDER_ORDER: AgentProvider[] = ["claude", "codex", "cursor", "grok", "pi"]
 
 /** Non-forced refreshes within this window reuse the last read (probes are pricey). */
 const REFRESH_TTL_MS = 60_000

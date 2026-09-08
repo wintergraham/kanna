@@ -300,6 +300,7 @@ export async function startKannaServer(options: StartKannaServerOptions = {}) {
   // catalog (no-op when the CLI is missing or logged out); broadcasts on change.
   void agent.refreshCursorModelCatalog()
   void agent.refreshCodexModelCatalog()
+  void agent.refreshGrokModelCatalog()
   // Seed the pi provider's model picker from saved fave models before the
   // first snapshots go out.
   void readLlmProviderSnapshot()

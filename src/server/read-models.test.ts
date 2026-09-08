@@ -619,6 +619,19 @@ describe("read models", () => {
       sessionToken: "cursor-session",
       lastTurnOutcome: null,
     })
+    state.chatsById.set("chat-grok", {
+      id: "chat-grok",
+      projectId: "project-1",
+      title: "Grok",
+      createdAt: 5,
+      updatedAt: 5,
+      unread: false,
+      provider: "grok",
+      planMode: false,
+      autoPlan: false,
+      sessionToken: "sess-grok-1",
+      lastTurnOutcome: null,
+    })
 
     const sidebar = deriveSidebarData(
       state,
@@ -631,6 +644,7 @@ describe("read models", () => {
     expect(sidebar.projectGroups[0]?.chats.find((chat) => chat.chatId === "chat-draining")?.canFork).toBeUndefined()
     // Cursor has no fork primitive, so forking is disabled even with a live session.
     expect(sidebar.projectGroups[0]?.chats.find((chat) => chat.chatId === "chat-cursor")?.canFork).toBeUndefined()
+    expect(sidebar.projectGroups[0]?.chats.find((chat) => chat.chatId === "chat-grok")?.canFork).toBeUndefined()
   })
 
   describe("uncommittedWork", () => {

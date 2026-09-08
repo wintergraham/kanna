@@ -46,6 +46,12 @@ function cursorChatsDir(home: string, cwd: string) {
   return path.join(home, ".cursor", "chats", hash)
 }
 
+/** Grok groups sessions by URL-encoded cwd, including a trailing slash. */
+function grokSessionGroupDir(home: string, cwd: string) {
+  const withSlash = cwd.endsWith("/") ? cwd : `${cwd}/`
+  return path.join(home, ".grok", "sessions", encodeURIComponent(withSlash))
+}
+
 /**
  * A restore is only safe when the provider's project-level dir exists but the
  * specific session artifact within it is gone. If the whole project dir is
@@ -73,6 +79,10 @@ export function checkSessionArtifact(
     }
     case "cursor": {
       const parent = cursorChatsDir(home, query.cwd)
+      return statusFor(parent, path.join(parent, query.sessionToken))
+    }
+    case "grok": {
+      const parent = grokSessionGroupDir(home, query.cwd)
       return statusFor(parent, path.join(parent, query.sessionToken))
     }
     // codex surfaces its own resume failure (isRecoverableResumeError); pi is

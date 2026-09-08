@@ -5,6 +5,7 @@ import type {
   CursorModelOptions,
   ClaudeContextWindow,
   FaveModel,
+  GrokModelOptions,
   ModelOptions,
   PiModelOptions,
   ProviderCatalogEntry,
@@ -15,6 +16,7 @@ import {
   CLAUDE_CONTEXT_WINDOW_OPTIONS,
   DEFAULT_CLAUDE_MODEL_OPTIONS,
   DEFAULT_CURSOR_MODEL_OPTIONS,
+  DEFAULT_GROK_MODEL_OPTIONS,
   PROVIDERS,
   codexReasoningEffortLabel,
   deriveModelLabel,
@@ -27,6 +29,7 @@ import {
   isClaudeReasoningEffort,
   isCodexReasoningEffort,
   isPiReasoningEffort,
+  normalizeGrokReasoningEffort,
   modelIdFamily,
   supportsProviderFastMode,
 } from "../shared/types"
@@ -330,6 +333,58 @@ export function applyCursorModels(models: ReadonlyArray<CursorCliModelInfo>): bo
   return true
 }
 
+export interface GrokCliModelInfo {
+  id: string
+  label: string
+  isDefault?: boolean
+}
+
+/**
+ * Replace the grok provider's model list with the subscription catalog from
+ * `grok models`. Unknown ids still pass through at spawn time.
+ */
+export function applyGrokModels(models: ReadonlyArray<GrokCliModelInfo>): boolean {
+  const grokIndex = SERVER_PROVIDERS.findIndex((provider) => provider.id === "grok")
+  const grokProvider = SERVER_PROVIDERS[grokIndex]
+  if (!grokProvider) return false
+  if (models.length === 0) return false
+
+  const staticModels = PROVIDERS.find((provider) => provider.id === "grok")?.models ?? []
+  const nextModels: ProviderModelOption[] = models.map((model) => {
+    const staticOption = staticModels.find((option) => option.id === model.id)
+    return {
+      id: model.id,
+      label: model.label || staticOption?.label || model.id,
+      supportsEffort: staticOption?.supportsEffort ?? true,
+      ...(staticOption?.supportedReasoningEfforts
+        ? { supportedReasoningEfforts: [...staticOption.supportedReasoningEfforts] }
+        : {}),
+      ...(staticOption?.defaultReasoningEffort
+        ? { defaultReasoningEffort: staticOption.defaultReasoningEffort }
+        : { defaultReasoningEffort: DEFAULT_GROK_MODEL_OPTIONS.reasoningEffort }),
+    }
+  })
+
+  const cliDefault = models.find((model) => model.isDefault)?.id
+  const defaultModel = nextModels.some((model) => model.id === grokProvider.defaultModel)
+    ? grokProvider.defaultModel
+    : nextModels.find((model) => model.id === cliDefault)?.id ?? nextModels[0]!.id
+
+  if (
+    defaultModel === grokProvider.defaultModel
+    && JSON.stringify(nextModels) === JSON.stringify(grokProvider.models)
+  ) {
+    return false
+  }
+
+  SERVER_PROVIDERS.splice(grokIndex, 1, {
+    ...grokProvider,
+    defaultModel,
+    models: nextModels,
+  })
+  return true
+}
+
 export function getServerProviderCatalog(provider: AgentProvider): ProviderCatalogEntry {
   const entry = SERVER_PROVIDERS.find((candidate) => candidate.id === provider)
   if (!entry) {
@@ -410,6 +465,21 @@ export function normalizeCursorModelOptions(modelOptions?: ModelOptions): Cursor
     fastMode: typeof modelOptions?.cursor?.fastMode === "boolean"
       ? modelOptions.cursor.fastMode
       : DEFAULT_CURSOR_MODEL_OPTIONS.fastMode,
+  }
+}
+
+export function normalizeGrokModelOptions(
+  model: string,
+  modelOptions?: ModelOptions,
+  legacyEffort?: string,
+): GrokModelOptions {
+  const liveModels = getServerProviderCatalog("grok").models
+  return {
+    reasoningEffort: normalizeGrokReasoningEffort(
+      model,
+      modelOptions?.grok?.reasoningEffort ?? legacyEffort,
+      liveModels,
+    ),
   }
 }
 

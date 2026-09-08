@@ -5,6 +5,7 @@ import path from "node:path"
 import {
   ClaudeProjectDiscoveryAdapter,
   CodexProjectDiscoveryAdapter,
+  GrokProjectDiscoveryAdapter,
   discoverProjects,
   type ProjectDiscoveryAdapter,
 } from "./discovery"
@@ -205,6 +206,26 @@ describe("project discovery", () => {
         localPath: "/tmp/other-project",
         title: "Other Project",
         modifiedAt: 15,
+      },
+    ])
+  })
+
+  test("Grok adapter decodes URL-encoded session group directories", () => {
+    const homeDir = makeTempDir()
+    const projectDir = path.join(homeDir, "workspace", "grok-project")
+    mkdirSync(projectDir, { recursive: true })
+    const encoded = encodeURIComponent(`${projectDir}/`)
+    const groupDir = path.join(homeDir, ".grok", "sessions", encoded)
+    mkdirSync(path.join(groupDir, "sess-1"), { recursive: true })
+    utimesSync(groupDir, new Date("2026-03-16T10:00:00.000Z"), new Date("2026-03-16T10:00:00.000Z"))
+
+    const discovered = new GrokProjectDiscoveryAdapter().scan(homeDir)
+    expect(discovered).toEqual([
+      {
+        provider: "grok",
+        localPath: projectDir,
+        title: "grok-project",
+        modifiedAt: new Date("2026-03-16T10:00:00.000Z").getTime(),
       },
     ])
   })

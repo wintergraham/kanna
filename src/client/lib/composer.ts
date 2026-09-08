@@ -3,6 +3,7 @@ import {
   CLAUDE_CONTEXT_WINDOW_OPTIONS,
   CLAUDE_REASONING_OPTIONS,
   getCodexReasoningOptions,
+  getGrokReasoningOptions,
   normalizeClaudeContextWindow,
   normalizeClaudeFastMode,
   normalizeCodexModelId,
@@ -112,6 +113,14 @@ export function getEffectiveComposerState(
         provider: "cursor",
         model: providerDefaults.cursor.model,
         modelOptions: { ...providerDefaults.cursor.modelOptions },
+        planMode: composerState.planMode,
+        autoPlan: composerState.autoPlan,
+      }
+    case "grok":
+      return {
+        provider: "grok",
+        model: providerDefaults.grok.model,
+        modelOptions: { ...providerDefaults.grok.modelOptions },
         planMode: composerState.planMode,
         autoPlan: composerState.autoPlan,
       }
@@ -251,6 +260,8 @@ export function deriveComposerOptionControls(
           }))
           : state.provider === "pi"
             ? [...PI_REASONING_OPTIONS]
+            : state.provider === "grok"
+              ? [...getGrokReasoningOptions(state.model, providerConfig?.models)]
             : [...getCodexReasoningOptions(state.model, providerConfig?.models)]
       ) as ComposerOptionChoice[],
       selectedId: modelOptions.reasoningEffort,

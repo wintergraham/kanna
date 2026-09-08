@@ -32,6 +32,10 @@ describe("checkSessionArtifact", () => {
     return path.join(home, ".cursor", "chats", hash)
   }
 
+  function grokSessionGroupDir(home: string) {
+    return path.join(home, ".grok", "sessions", encodeURIComponent(`${CWD}/`))
+  }
+
   test("claude: present when the munged project dir holds the session file", async () => {
     const home = await makeHome()
     const dir = claudeProjectDir(home)
@@ -77,5 +81,14 @@ describe("checkSessionArtifact", () => {
 
     expect(checkSessionArtifact("codex", { cwd: CWD, sessionToken: "thread-1", home })).toBe("unknown")
     expect(checkSessionArtifact("pi", { cwd: CWD, sessionToken: "sess-1", home })).toBe("unknown")
+  })
+
+  test("grok: keys sessions by URL-encoded cwd with a trailing slash", async () => {
+    const home = await makeHome()
+    const dir = grokSessionGroupDir(home)
+    await mkdir(path.join(dir, "sess-grok-1"), { recursive: true })
+
+    expect(checkSessionArtifact("grok", { cwd: CWD, sessionToken: "sess-grok-1", home })).toBe("present")
+    expect(checkSessionArtifact("grok", { cwd: CWD, sessionToken: "missing", home })).toBe("missing")
   })
 })

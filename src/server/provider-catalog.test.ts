@@ -4,11 +4,13 @@ import {
   applyClaudeSdkModels,
   applyCodexModels,
   applyCursorModels,
+  applyGrokModels,
   applyPiFaveModels,
   cursorModelIdForOptions,
   normalizeClaudeModelOptions,
   normalizeCodexModelOptions,
   normalizeCursorModelOptions,
+  normalizeGrokModelOptions,
   normalizeServerModel,
   resetServerProvidersForTests,
   serviceTierFromModelOptions,
@@ -143,6 +145,33 @@ describe("provider catalog normalization", () => {
     expect(cursorModelIdForOptions("composer-2.5", { fastMode: true })).toBe("composer-2.5-fast")
     // Idempotent if the base id already carries the suffix.
     expect(cursorModelIdForOptions("composer-2.5-fast", { fastMode: true })).toBe("composer-2.5-fast")
+  })
+
+  test("normalizes Grok subscription model options", () => {
+    expect(normalizeGrokModelOptions("grok-4.6", undefined)).toEqual({ reasoningEffort: "high" })
+    expect(normalizeGrokModelOptions("grok-4.6", { grok: { reasoningEffort: "xhigh" } })).toEqual({
+      reasoningEffort: "xhigh",
+    })
+    // grok-4.5 does not advertise xhigh on the subscription catalog.
+    expect(normalizeGrokModelOptions("grok-4.5", { grok: { reasoningEffort: "xhigh" } })).toEqual({
+      reasoningEffort: "high",
+    })
+    expect(normalizeServerModel("grok")).toBe("grok-4.6")
+    expect(normalizeServerModel("grok", "grok-4.5")).toBe("grok-4.5")
+  })
+
+  test("applyGrokModels overlays the subscription catalog and keeps effort metadata", () => {
+    expect(applyGrokModels([
+      { id: "grok-4.6", label: "Grok 4.6", isDefault: true },
+      { id: "grok-4.5", label: "Grok 4.5" },
+    ])).toBe(false)
+    expect(applyGrokModels([
+      { id: "grok-4.6", label: "Grok 4.6", isDefault: true },
+      { id: "grok-4.20", label: "Grok 4.20" },
+    ])).toBe(true)
+    const grok = SERVER_PROVIDERS.find((provider) => provider.id === "grok")
+    expect(grok?.defaultModel).toBe("grok-4.6")
+    expect(grok?.models.map((model) => model.id)).toEqual(["grok-4.6", "grok-4.20"])
   })
 
   test("resolves the Cursor default model through the server catalog", () => {

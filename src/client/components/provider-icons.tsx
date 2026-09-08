@@ -46,6 +46,20 @@ export function CursorIcon({ className, ...props }: SVGProps<SVGSVGElement>) {
   )
 }
 
+export function GrokIcon({ className, ...props }: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      className={cn("shrink-0", className)}
+      {...props}
+    >
+      <path d="M12 1.2 14.7 8.4H22l-6 4.4 2.3 7.2L12 16.6 5.7 20l2.3-7.2-6-4.4h7.3L12 1.2Z" />
+    </svg>
+  )
+}
+
 export function PiIcon({ className, ...props }: SVGProps<SVGSVGElement>) {
   return (
     <svg
@@ -98,6 +112,7 @@ export const PROVIDER_ICONS: Record<AgentProvider, IconComponent> = {
   claude: AnthropicIcon,
   codex: OpenAIIcon,
   cursor: CursorIcon,
+  grok: GrokIcon,
   pi: PiIcon,
 }
 

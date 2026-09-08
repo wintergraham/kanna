@@ -70,7 +70,8 @@ function canForkChat(
 ) {
   if (!chat.provider) return false
   // Cursor has no fork/branch primitive, so forking would silently start a fresh session.
-  if (chat.provider === "cursor") return false
+  // Grok ACP resume is session/load|resume, not a fork.
+  if (chat.provider === "cursor" || chat.provider === "grok") return false
   if (!chat.sessionToken && !chat.pendingForkSessionToken) return false
   if (activeStatuses.has(chat.id)) return false
   if (drainingChatIds.has(chat.id)) return false

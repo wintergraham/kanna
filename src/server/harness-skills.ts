@@ -294,12 +294,32 @@ export function scanCursorSkills(args: ScanArgs): HarnessSkill[] {
   ])
 }
 
+/**
+ * Grok discovers skills from `.grok/skills` (cwd → repo root), user
+ * `~/.grok/skills`, and the shared `.agents/skills` tree.
+ */
+export function scanGrokSkills(args: ScanArgs): HarnessSkill[] {
+  const home = args.home ?? homedir()
+  const grokRoots = collectAncestorDirsToRepoRoot(args.cwd)
+    .flatMap((dir) => [
+      path.join(dir, ".grok", "skills"),
+      path.join(dir, ".agents", "skills"),
+    ])
+  return dedupeSkillsByName([
+    ...grokRoots.flatMap(scanSkillsRoot),
+    ...scanCommandsRoot(path.join(args.cwd, ".grok", "commands")),
+    ...scanSkillsRoot(path.join(home, ".grok", "skills")),
+    ...scanCommandsRoot(path.join(home, ".grok", "commands")),
+    ...scanSkillsRoot(path.join(home, ".agents", "skills")),
+  ])
+}
+
 /** Resolve a typed `/name` against a skill list (exact match on the namespaced name). */
 export function findSkillByName(skills: HarnessSkill[], name: string): HarnessSkill | null {
   return skills.find((skill) => skill.name === name) ?? null
 }
 
-const PROVIDER_ORDER: readonly AgentProvider[] = ["claude", "codex", "cursor", "pi"]
+const PROVIDER_ORDER: readonly AgentProvider[] = ["claude", "codex", "cursor", "grok", "pi"]
 
 /**
  * User-level skill roots and the harnesses that read each of them. This is the
@@ -309,9 +329,10 @@ const PROVIDER_ORDER: readonly AgentProvider[] = ["claude", "codex", "cursor", "
 export function globalSkillRoots(home: string): { dir: string; providers: AgentProvider[] }[] {
   return [
     // The cross-harness standard dir: codex, cursor, and pi all read it natively.
-    { dir: path.join(home, ".agents", "skills"), providers: ["codex", "cursor", "pi"] },
+    { dir: path.join(home, ".agents", "skills"), providers: ["codex", "cursor", "grok", "pi"] },
     { dir: path.join(home, ".claude", "skills"), providers: ["claude"] },
     { dir: path.join(home, ".cursor", "skills"), providers: ["cursor"] },
+    { dir: path.join(home, ".grok", "skills"), providers: ["grok"] },
     // Deprecated codex location, but current codex builds still scan it.
     { dir: path.join(home, ".codex", "skills"), providers: ["codex"] },
   ]
